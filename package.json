@@ -1,0 +1,40 @@
+{
+  "name": "@mapconductor/js-map-dsl",
+  "version": "0.1.0",
+  "description": "The map DSL of MapConductor's Markdown (```mapconductor blocks), shared by the site integrations (astro-sdk, docusaurus-sdk)",
+  "type": "module",
+  "main": "./dist/index.cjs",
+  "module": "./dist/index.js",
+  "types": "./dist/index.d.ts",
+  "exports": {
+    ".": {
+      "types": "./dist/index.d.ts",
+      "import": "./dist/index.js",
+      "require": "./dist/index.cjs"
+    }
+  },
+  "files": [
+    "dist"
+  ],
+  "sideEffects": false,
+  "scripts": {
+    "build": "tsup src/index.ts --format esm,cjs --dts",
+    "clean": "rm -rf dist",
+    "test": "esbuild test/dsl.test.ts --bundle --platform=node --format=esm --outfile=test/.out/dsl.test.mjs --log-level=warning && node --test test/.out/dsl.test.mjs",
+    "typecheck": "tsc --noEmit"
+  },
+  "author": "MapConductor",
+  "license": "Apache-2.0",
+  "devDependencies": {
+    "@types/node": "^20.10.0",
+    "esbuild": "^0.25.0",
+    "tsup": "^9.0.0",
+    "typescript": "^5.9.3"
+  },
+  "keywords": [
+    "maps",
+    "markdown",
+    "dsl",
+    "mapconductor"
+  ]
+}
