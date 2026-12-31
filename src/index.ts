@@ -11,6 +11,7 @@ export { parseMapDsl } from './parse';
 export { inlineMarkdownToHtml, isAllowedUrl, escapeHtml } from './markdown';
 export { ALLOWED_ELEMENTS, HtmlBalancer, readTag, type Tag } from './html';
 export { clusterIconSpec, clusterIconProviderOf, type ClusterIconSpec, type ClusterIconStep } from './cluster';
+export { parseMarkerData, parseCsv, type MarkerData, type MarkerRecord } from './markerData';
 export { DSL_LANG } from './constants';
 export {
   sanitizeMarkdown,

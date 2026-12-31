@@ -39,6 +39,12 @@ export type ValueType =
    * `HeatmapPoints` (Android's `HeatmapPoints(states: List<HeatmapPointState>)`).
    */
   | 'heatmapPointStates'
+  /**
+   * `extra { name = "…" }`: what a marker carries for the page (Android's
+   * `extra: Serializable?`), read as `marker.extra.name`. Text, numbers,
+   * true/false, null, lists and named values inside.
+   */
+  | 'extra'
   | 'inlineMarkdown'
   /** A color as an 0xAARRGGBB number (what Android's `Int` colors are; extensions use it). */
   | 'argb'
@@ -88,6 +94,11 @@ export interface ElementDef {
   children?: string[];
   /** It is the map scope of its children (the server writes `data-mc-map` on it, as the cluster group's component does). */
   mapScope?: boolean;
+  /**
+   * Whose states its `state` events hand over, when that is not the element
+   * itself (`Markers`: each of its markers', a `Marker`'s state).
+   */
+  stateKind?: string;
 }
 
 /**
@@ -136,11 +147,28 @@ export const ELEMENTS: Record<string, ElementDef> = {
     tag: 'mc-marker',
     props: {
       id: 'string', position: 'geo', zIndex: 'int', clickable: 'bool', draggable: 'bool', icon: 'icon', animation: 'animation',
+      extra: 'extra',
     },
     required: [['position']],
     events: {
       onClick: 'state', onDragStart: 'state', onDrag: 'state', onDragEnd: 'state', onAnimateStart: 'state', onAnimateEnd: 'state',
     },
+  },
+  /**
+   * Android's `Markers(states)`, its states read from a file: a GeoJSON file
+   * (its points), a CSV file (a header row; `latitude` and `longitude`
+   * columns) or a JSON array of objects (the same fields). The other
+   * properties or columns become each marker's `extra`, an `id` its id. The
+   * properties here are every marker's; the events hand over the marker.
+   */
+  Markers: {
+    tag: 'mc-markers',
+    props: { id: 'string', source: 'asset', icon: 'icon', zIndex: 'int', clickable: 'bool', draggable: 'bool' },
+    required: [['source']],
+    events: { onClick: 'state', onDragStart: 'state', onDrag: 'state', onDragEnd: 'state' },
+    // The element reads its file once (a changed property makes it again).
+    liveParams: false,
+    stateKind: 'Marker',
   },
   Circle: {
     tag: 'mc-circle',
