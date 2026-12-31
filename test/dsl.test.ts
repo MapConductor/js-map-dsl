@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { compileBlock, insertValues, sanitizeMarkdown, codeOf, clusterIconProviderOf, type ClusterIconSpec, type ElementDef, type MapViewDefinition, type MdNode } from '../src/index';
+import { compileBlock, extraValue, parseMarkerData, parseCsv, runHandler, valueText, insertValues, sanitizeMarkdown, codeOf, clusterIconProviderOf, type ClusterIconSpec, type ElementDef, type MapViewDefinition, type MdNode } from '../src/index';
 
 const mapViews: MapViewDefinition[] = [
   {
@@ -131,4 +131,106 @@ test('HeatmapPoints states: a list of HeatmapPointState as plain points', () => 
     () => compileBlock(block.replace('HeatmapPointState(position = (35.68, 139.76))', 'HeatmapPointState(weight = 1.0)'), where, { mapViews, elements }),
     /position/,
   );
+});
+
+test('Marker extra { … }: named values as plain JSON, read as marker.extra.name', () => {
+  const block = [
+    'MapLibreMapView {',
+    '    var selected = null',
+    '    Marker {',
+    '        id = "coit"',
+    '        position = (37.8024, -122.4058)',
+    '        extra {',
+    '            name = "Coit Tower"',
+    '            rating = 4.6',
+    '            open = true',
+    '            tags = ["view", "art"]',
+    '            address {',
+    '                city = "San Francisco"',
+    '            }',
+    '        }',
+    '        onClick { marker -> selected = marker }',
+    '    }',
+    '    if (selected != null) {',
+    '        InfoBubble {',
+    '            marker = selected',
+    '            content { **{{ selected.extra.name }}** {{ selected.extra.address.city }} }',
+    '        }',
+    '    }',
+    '}',
+  ].join('\n');
+  const c = compileBlock(block, where, { mapViews });
+  const extra = { name: 'Coit Tower', rating: 4.6, open: true, tags: ['view', 'art'], address: { city: 'San Francisco' } };
+  assert.deepEqual(c.children[0]!.params.extra, extra);
+
+  // In the browser: the state the handler gets, its extra read through the integration.
+  const state = { id: 'coit', extra };
+  c.ctx.states = { read: (_k, s, prop) => (prop === 'extra' ? extraValue((s as typeof state).extra) : null), write: () => {} };
+  const event = c.program.root.children[0]!.t === 'element' ? c.program.root.children[0]!.events[0]! : null;
+  runHandler(event!, { k: 'state', kind: 'Marker', id: 'coit', ref: state }, c.ctx);
+  assert.equal(valueText('selected.extra.name', c.ctx), 'Coit Tower');
+  assert.equal(valueText('selected.extra.address.city', c.ctx), 'San Francisco');
+  assert.equal(valueText('selected.extra.missing', c.ctx), '', 'a name the extra does not have shows nothing');
+
+  assert.throws(() => compileBlock(block.replace('rating = 4.6', 'rating = 4.6\n            rating = 5'), where, { mapViews }), /rating is given twice/);
+  assert.throws(() => compileBlock(block.replace('rating = 4.6', 'rating = MarkerAnimation.Drop'), where, { mapViews }), /extra holds/);
+});
+
+test('Markers { source }: a file, every marker\'s properties, events handing over the marker', () => {
+  const elements: Record<string, ElementDef> = {
+    MarkerClusterGroup: { tag: 'mc-marker-cluster-group', client: 'x', props: { id: 'string' }, required: [], events: {}, children: ['Marker', 'Markers'], mapScope: true },
+  };
+  const block = [
+    'MapLibreMapView {',
+    '    var selected = null',
+    '    MarkerClusterGroup {',
+    '        Markers {',
+    '            source = "./stations.csv"',
+    '            icon = DefaultMarkerIcon(fillColor = "#0ea5e9")',
+    '            onClick { marker -> selected = marker }',
+    '        }',
+    '    }',
+    '}',
+  ].join('\n');
+  const c = compileBlock(block, where, { mapViews, elements, resolveAsset: (p) => `/served/${p.slice(2)}` });
+  const markers = c.children[0]!.children[0]!;
+  assert.equal(markers.tag, 'mc-markers');
+  assert.equal(markers.params.source, '/served/stations.csv');
+  assert.throws(() => compileBlock(block.replace('marker -> selected = marker', 'marker -> marker.radius = 3'), where, { mapViews, elements }), /Marker has no property "radius"/);
+  assert.throws(() => compileBlock(block.replace('            source = "./stations.csv"\n', ''), where, { mapViews, elements }), /Markers needs source/);
+});
+
+test('parseMarkerData: GeoJSON points, CSV rows and JSON objects', () => {
+  const geojson = JSON.stringify({
+    type: 'FeatureCollection',
+    features: [
+      { type: 'Feature', id: 7, geometry: { type: 'Point', coordinates: [139.76, 35.68] }, properties: { name: 'Tokyo' } },
+      { type: 'Feature', geometry: { type: 'LineString', coordinates: [[0, 0], [1, 1]] }, properties: {} },
+    ],
+  });
+  assert.deepEqual(parseMarkerData(geojson, '/x/stations.geojson'), {
+    markers: [{ id: '7', position: { latitude: 35.68, longitude: 139.76 }, extra: { name: 'Tokyo' } }],
+    skipped: 1,
+  });
+
+  const csv = '\ufeffid,name,lat,lng,code,note\r\na1,"Shinjuku, West",35.69,139.70,012,"say ""hi""\nthere"\nb2,Nowhere,,,1,\n\n';
+  assert.deepEqual(parseMarkerData(csv, '/x/s.csv?v=1'), {
+    markers: [{ id: 'a1', position: { latitude: 35.69, longitude: 139.7 }, extra: { name: 'Shinjuku, West', code: '012', note: 'say "hi"\nthere' } }],
+    skipped: 1,
+  });
+
+  const json = JSON.stringify([
+    { name: 'A', latitude: 35, longitude: 139, rank: 1 },
+    { name: 'B', position: { latitude: 36, longitude: 140 } },
+    { name: 'C' },
+  ]);
+  assert.deepEqual(parseMarkerData(json, '/x/s.json'), {
+    markers: [
+      { id: null, position: { latitude: 35, longitude: 139 }, extra: { name: 'A', rank: 1 } },
+      { id: null, position: { latitude: 36, longitude: 140 }, extra: { name: 'B' } },
+    ],
+    skipped: 1,
+  });
+  assert.deepEqual(parseCsv('a\tb\n1\t2', '\t'), [['a', 'b'], ['1', '2']]);
+  assert.throws(() => parseMarkerData('{"a":1}', '/x/s.json'), /GeoJSON object or an array/);
 });

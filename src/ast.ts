@@ -23,7 +23,15 @@ export type Expr =
   | { t: 'dp'; v: number; pos: Pos }
   /** `GeoPoint(…)`, `RasterLayerSource.UrlTemplate(…)`. */
   | { t: 'call'; callee: string; args: Arg[]; pos: Pos }
-  | { t: 'cmp'; op: '==' | '!='; left: Expr; right: Expr; pos: Pos };
+  | { t: 'cmp'; op: '==' | '!='; left: Expr; right: Expr; pos: Pos }
+  /** `extra { name = "…" }`: named values, a marker's `extra` (blocks inside it nest). */
+  | { t: 'record'; fields: Field[]; pos: Pos };
+
+export interface Field {
+  name: string;
+  value: Expr;
+  pos: Pos;
+}
 
 export interface Arg {
   /** null for a positional argument. */

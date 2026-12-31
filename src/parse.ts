@@ -14,6 +14,7 @@ import {
   type ElementNode,
   type Event,
   type Expr,
+  type Field,
   type HandlerStmt,
   type IfNode,
   type Pos,
@@ -248,7 +249,10 @@ class Parser {
         node.props.push(this.prop());
       } else if (t.kind === 'ident' && this.is('{', 1)) {
         this.take();
-        if (t.text === 'content') {
+        if (t.text === 'extra') {
+          this.take(); // `{`
+          node.props.push({ t: 'prop', name: 'extra', value: this.record(t), pos: t.pos });
+        } else if (t.text === 'content') {
           if (node.content) throw new MapDslError('content is written twice', t.pos);
           this.take(); // `{`: nothing past it is buffered, the lexer reads the body raw
           node.content = this.content(t);
@@ -279,6 +283,28 @@ class Parser {
     const name = this.take();
     this.expect('=');
     return { t: 'prop', name: name.text, value: this.expr(), pos: name.pos };
+  }
+
+  /**
+   * The body of `extra {` (the `{` just read): `name = value` lines, and
+   * `name { … }` for named values inside (nested).
+   */
+  private record(open: Token): Expr {
+    const fields: Field[] = [];
+    this.skipNl();
+    while (!this.is('}')) {
+      const t = this.take();
+      if (t.kind === 'eof') throw new MapDslError(`${open.text} { is not closed`, open.pos);
+      if (t.kind !== 'ident' || !(this.is('=') || this.is('{'))) {
+        throw new MapDslError(`Expected name = value in ${open.text} { … }, found ${describe(t)}`, t.pos);
+      }
+      if (fields.some((f) => f.name === t.text)) throw new MapDslError(`${t.text} is given twice`, t.pos);
+      const nested = this.take().text === '{';
+      fields.push({ name: t.text, value: nested ? this.record(t) : this.expr(), pos: t.pos });
+      this.endStatement();
+    }
+    this.take();
+    return { t: 'record', fields, pos: open.pos };
   }
 
   private content(name: Token): Content {

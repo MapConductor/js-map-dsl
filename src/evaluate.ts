@@ -176,6 +176,9 @@ function readProp(value: Value, prop: string, scope: Scope, pos: Pos): Value {
     if (prop === 'latitude') return value.lat;
     if (prop === 'longitude') return value.lng;
     if (prop === 'altitude') return value.alt ?? 0;
+  } else if (isK(value, 'obj') && value.name === EXTRA) {
+    // A marker's extra (written, or a row of a file): a name it does not have is null.
+    return value.args[prop] ?? null;
   } else if (isK(value, 'obj')) {
     // A constructed value has its constructor's arguments; one an event handed over (a feature), its own fields.
     const def = CTORS[value.name];
@@ -210,6 +213,11 @@ export function evalExpr(e: Expr, scope: Scope): Value {
       return e.op === '==' ? same : !same;
     }
     case 'call': return call(e, scope);
+    case 'record': {
+      const args: Record<string, Value> = {};
+      for (const f of e.fields) args[f.name] = evalExpr(f.value, scope);
+      return { k: 'obj', name: EXTRA, args };
+    }
   }
 }
 
@@ -383,6 +391,9 @@ export function toParam(v: Value, type: ValueType, pos: Pos, ctx: EvalContext): 
         if (!isK(point, 'obj') || point.name !== 'HeatmapPointState') bad('HeatmapPointState(position = …, weight = …)');
         return objParams(point as Obj<'obj'>, pos, ctx);
       });
+    case 'extra':
+      if (!isK(v, 'obj') || v.name !== EXTRA) return bad('extra { name = value }');
+      return extraJs(v, pos);
     case 'inlineMarkdown': return typeof v === 'string' ? inlineMarkdownToHtml(v) : bad('a string');
     case 'design': {
       const designs = ctx.mapView?.designs;
@@ -405,6 +416,41 @@ export function toParam(v: Value, type: ValueType, pos: Pos, ctx: EvalContext): 
       if (isK(v, 'state') && v.kind === 'Marker') return v.id;
       return bad('a marker: its id ("castle") or a var holding its state');
   }
+}
+
+/** The name of an `extra { … }` value (an `obj` without a constructor). */
+const EXTRA = 'extra';
+
+/** An `extra { … }` value as plain JSON (what the marker's state holds). */
+function extraJs(v: Value, pos: Pos): unknown {
+  if (v === null || typeof v !== 'object') return v;
+  if (isK(v, 'list')) return v.items.map((item) => extraJs(item, pos));
+  if (isK(v, 'obj') && v.name === EXTRA) {
+    const out: Record<string, unknown> = {};
+    for (const [name, value] of Object.entries(v.args)) out[name] = extraJs(value, pos);
+    return out;
+  }
+  if (isK(v, 'geo')) return v.alt === undefined ? { latitude: v.lat, longitude: v.lng } : { latitude: v.lat, longitude: v.lng, altitude: v.alt };
+  if (isK(v, 'color')) return v.css;
+  throw new MapDslError(`extra holds text, numbers, true/false, null, lists and named values, not ${describeValue(v)}`, pos);
+}
+
+/**
+ * A marker's `extra` (plain JSON: what the block wrote, or a row of a file) as
+ * a value of the DSL: `marker.extra.name`. Objects become named values; a
+ * value the DSL does not have (a function) is null.
+ */
+export function extraValue(js: unknown): Value {
+  if (js === null || js === undefined) return null;
+  if (typeof js === 'string' || typeof js === 'boolean') return js;
+  if (typeof js === 'number') return Number.isFinite(js) ? js : null;
+  if (Array.isArray(js)) return { k: 'list', items: js.map(extraValue) };
+  if (typeof js === 'object') {
+    const args: Record<string, Value> = {};
+    for (const [name, value] of Object.entries(js as Record<string, unknown>)) args[name] = extraValue(value);
+    return { k: 'obj', name: EXTRA, args };
+  }
+  return null;
 }
 
 function objParams(v: Obj<'obj'>, pos: Pos, ctx: EvalContext): Record<string, unknown> {
@@ -656,7 +702,7 @@ function checkElement(node: ElementNode, varNames: Set<string>, ctx: EvalContext
     const child = node.children[0];
     throw new MapDslError(`${node.name} cannot hold other elements`, child.pos);
   }
-  checkBlock(node, def.props, def.events, varNames, ctx, node.name);
+  checkBlock(node, def.props, def.events, varNames, ctx, def.stateKind ?? node.name);
   if (def.children) checkChildren(node.children, { name: node.name, def }, varNames, ctx, mapView);
   if (def.content && !node.content) throw new MapDslError(`${node.name} needs content { … }`, node.pos);
   for (const ref of node.content ? valueRefs(withoutCode(node.content.markdown)) : []) {
@@ -747,6 +793,8 @@ function checkExpr(e: Expr, varNames: Set<string>, locals: Set<string>, ctx: Eva
       return e.items.map((i) => checkExpr(i, varNames, locals, ctx)).some(Boolean);
     case 'cmp':
       return [checkExpr(e.left, varNames, locals, ctx), checkExpr(e.right, varNames, locals, ctx)].some(Boolean);
+    case 'record':
+      return e.fields.map((f) => checkExpr(f.value, varNames, locals, ctx)).some(Boolean);
     case 'call': {
       const def = CTORS[e.callee];
       if (!def) throw new MapDslError(`Unknown ${e.callee}(…)${hint(e.callee, Object.keys(CTORS))}`, e.pos);
