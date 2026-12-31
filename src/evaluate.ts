@@ -3,6 +3,7 @@
  * elements of the map for given vars (build and browser), and event handlers
  * (browser). No JavaScript is run: only the names in schema.ts are reachable.
  */
+import type { ClusterIconStep } from './cluster';
 import {
   MapDslError,
   type ChildStmt,
@@ -363,6 +364,19 @@ export function toParam(v: Value, type: ValueType, pos: Pos, ctx: EvalContext): 
         if (!isK(rule, 'obj') || rule.name !== 'AttributionRule') bad('AttributionRule(attribution = …)');
         return objParams(rule as Obj<'obj'>, pos, ctx);
       });
+    case 'clusterIcons': {
+      if (!isK(v, 'list')) return bad('a list of ClusterIcon(minCount = …, icon = …)');
+      // Plain data, not the encoded icon: the browser makes one icon per count, with the count as its label.
+      const steps = v.items.map((step): ClusterIconStep => {
+        if (!isK(step, 'obj') || step.name !== 'ClusterIcon') bad('ClusterIcon(minCount = …, icon = …)');
+        const { minCount, icon } = objParams(step as Obj<'obj'>, pos, ctx) as { minCount: number; icon: { $mc: string; v: unknown[] } };
+        if (minCount < 1) throw new MapDslError(`minCount is a number of markers (1 or more), found ${minCount}`, pos);
+        return icon.$mc === 'ImageIcon'
+          ? { minCount, icon: { kind: 'ImageIcon', imageUrl: icon.v[0] as string, options: icon.v[1] as Record<string, unknown> } }
+          : { minCount, icon: { kind: 'DefaultMarkerIcon', options: icon.v[0] as Record<string, unknown> } };
+      });
+      return steps.sort((a, b) => a.minCount - b.minCount);
+    }
     case 'inlineMarkdown': return typeof v === 'string' ? inlineMarkdownToHtml(v) : bad('a string');
     case 'design': {
       const designs = ctx.mapView?.designs;
