@@ -102,3 +102,33 @@ test('MarkerClusterGroup clusterIcons: steps by minCount, the count as the label
     /minCount is a number of markers/,
   );
 });
+
+test('HeatmapPoints states: a list of HeatmapPointState as plain points', () => {
+  const elements: Record<string, ElementDef> = {
+    HeatmapOverlay: { tag: 'mc-heatmap-overlay', client: 'x', props: { id: 'string' }, required: [], events: {}, children: ['HeatmapPoints'] },
+    HeatmapPoints: { tag: 'mc-heatmap-points', client: 'x', props: { id: 'string', states: 'heatmapPointStates' }, required: [['states']], events: {} },
+  };
+  const block = [
+    'MapLibreMapView {',
+    '    HeatmapOverlay {',
+    '        HeatmapPoints {',
+    '            states = [',
+    '                HeatmapPointState(position = (35.68, 139.76)),',
+    '                HeatmapPointState((35.69, 139.77), 2.5),',
+    '                HeatmapPointState(position = (35.70, 139.78), weight = 0.5, id = "p3"),',
+    '            ]',
+    '        }',
+    '    }',
+    '}',
+  ].join('\n');
+  const c = compileBlock(block, where, { mapViews, elements });
+  assert.deepEqual(c.children[0]!.children[0]!.params.states, [
+    { position: { latitude: 35.68, longitude: 139.76 } },
+    { position: { latitude: 35.69, longitude: 139.77 }, weight: 2.5 },
+    { position: { latitude: 35.7, longitude: 139.78 }, weight: 0.5, id: 'p3' },
+  ]);
+  assert.throws(
+    () => compileBlock(block.replace('HeatmapPointState(position = (35.68, 139.76))', 'HeatmapPointState(weight = 1.0)'), where, { mapViews, elements }),
+    /position/,
+  );
+});

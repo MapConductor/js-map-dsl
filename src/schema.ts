@@ -34,6 +34,11 @@ export type ValueType =
    * cluster by how many markers it holds (MarkerClusterGroup's `clusterIcons`).
    */
   | 'clusterIcons'
+  /**
+   * `[HeatmapPointState(position = …, weight = …), …]`: the points of
+   * `HeatmapPoints` (Android's `HeatmapPoints(states: List<HeatmapPointState>)`).
+   */
+  | 'heatmapPointStates'
   | 'inlineMarkdown'
   /** A color as an 0xAARRGGBB number (what Android's `Int` colors are; extensions use it). */
   | 'argb'
@@ -258,6 +263,12 @@ export const CTORS: Record<string, CtorDef> = {
    * the next step) are drawn with `icon`, the count as its label.
    */
   ClusterIcon: { args: { minCount: 'int', icon: 'icon' }, required: ['minCount', 'icon'] },
+  /** One point of `HeatmapPoints`: Android's `HeatmapPointState(position, weight = 1.0, id)`. */
+  HeatmapPointState: {
+    args: { position: 'geo', weight: 'number', id: 'string' },
+    required: ['position'],
+    positional: ['position', 'weight'],
+  },
 };
 CTORS.ColorDefaultIcon = CTORS.DefaultMarkerIcon;
 

@@ -377,6 +377,12 @@ export function toParam(v: Value, type: ValueType, pos: Pos, ctx: EvalContext): 
       });
       return steps.sort((a, b) => a.minCount - b.minCount);
     }
+    case 'heatmapPointStates':
+      if (!isK(v, 'list')) return bad('a list of HeatmapPointState(position = …, weight = …)');
+      return v.items.map((point) => {
+        if (!isK(point, 'obj') || point.name !== 'HeatmapPointState') bad('HeatmapPointState(position = …, weight = …)');
+        return objParams(point as Obj<'obj'>, pos, ctx);
+      });
     case 'inlineMarkdown': return typeof v === 'string' ? inlineMarkdownToHtml(v) : bad('a string');
     case 'design': {
       const designs = ctx.mapView?.designs;
