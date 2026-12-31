@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { compileBlock, insertValues, sanitizeMarkdown, codeOf, type MapViewDefinition, type MdNode } from '../src/index';
+import { compileBlock, insertValues, sanitizeMarkdown, codeOf, clusterIconProviderOf, type ClusterIconSpec, type ElementDef, type MapViewDefinition, type MdNode } from '../src/index';
 
 const mapViews: MapViewDefinition[] = [
   {
@@ -54,4 +54,51 @@ test('bubble Markdown: GitHub HTML only, values by the integration, the block as
   const out = insertValues(sanitizeMarkdown(nodes), (path) => ({ type: 'value', value: path }));
   assert.deepEqual(out[0]!.children!.map((n) => [n.type, n.value]), [['text', 'a '], ['value', 'x.y'], ['text', ' b'], ['html', '<b>ok</b>']]);
   assert.equal(codeOf('A {\n}\n').value, '```mapconductor\nA {\n}\n```');
+});
+
+test('MarkerClusterGroup clusterIcons: steps by minCount, the count as the label, one icon per count', () => {
+  const elements: Record<string, ElementDef> = {
+    MarkerClusterGroup: {
+      tag: 'mc-marker-cluster-group',
+      client: 'x',
+      props: { id: 'string', clusterIcons: 'clusterIcons' },
+      required: [],
+      events: {},
+      children: ['Marker'],
+      mapScope: true,
+    },
+  };
+  const block = [
+    'MapLibreMapView {',
+    '    MarkerClusterGroup {',
+    '        clusterIcons = [',
+    '            ClusterIcon(minCount = 10, icon = ImageIcon("./m.png", iconSize = 44.dp)),',
+    '            ClusterIcon(minCount = 2, icon = ImageIcon("./s.png")),',
+    '            ClusterIcon(minCount = 50, icon = DefaultMarkerIcon(fillColor = Color.Red, label = "")),',
+    '        ]',
+    '        Marker { id = "a"; position = (35.68, 139.76) }',
+    '    }',
+    '}',
+  ].join('\n');
+  const c = compileBlock(block, where, { mapViews, elements, resolveAsset: (p) => `/served/${p.slice(2)}` });
+  const steps = c.children[0]!.params.clusterIcons as { minCount: number; icon: ClusterIconSpec }[];
+  assert.deepEqual(steps.map((s) => s.minCount), [2, 10, 50]);
+  assert.deepEqual(steps[1]!.icon, { kind: 'ImageIcon', imageUrl: '/served/m.png', options: { iconSize: 44 } });
+
+  let made = 0;
+  const provider = clusterIconProviderOf<{ n: number; spec: ClusterIconSpec | null }>(
+    steps,
+    (spec) => ({ n: ++made, spec }),
+    () => ({ n: 0, spec: null }),
+  );
+  assert.equal(provider(1).n, 0, 'below every step: the default');
+  assert.deepEqual(provider(3).spec, { kind: 'ImageIcon', imageUrl: '/served/s.png', options: { label: '3' } });
+  assert.deepEqual(provider(12).spec, { kind: 'ImageIcon', imageUrl: '/served/m.png', options: { iconSize: 44, label: '12' } });
+  assert.equal(provider(60).spec!.options.label, '', 'a label the block wrote stays');
+  assert.equal(provider(12), provider(12), 'made once per count');
+
+  assert.throws(
+    () => compileBlock(block.replace('minCount = 2', 'minCount = 0'), where, { mapViews, elements }),
+    /minCount is a number of markers/,
+  );
 });

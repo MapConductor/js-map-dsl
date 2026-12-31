@@ -29,6 +29,11 @@ export type ValueType =
   | 'markerRef'
   | 'tileScheme'
   | 'attributionRules'
+  /**
+   * `[ClusterIcon(minCount = 10, icon = ImageIcon("./m.png")), …]`: the icon of a
+   * cluster by how many markers it holds (MarkerClusterGroup's `clusterIcons`).
+   */
+  | 'clusterIcons'
   | 'inlineMarkdown'
   /** A color as an 0xAARRGGBB number (what Android's `Int` colors are; extensions use it). */
   | 'argb'
@@ -248,6 +253,11 @@ export const CTORS: Record<string, CtorDef> = {
     args: { attribution: 'inlineMarkdown', minZoom: 'int', maxZoom: 'int', bounds: 'bounds' },
     required: ['attribution'],
   },
+  /**
+   * One step of `clusterIcons`: clusters of `minCount` markers or more (up to
+   * the next step) are drawn with `icon`, the count as its label.
+   */
+  ClusterIcon: { args: { minCount: 'int', icon: 'icon' }, required: ['minCount', 'icon'] },
 };
 CTORS.ColorDefaultIcon = CTORS.DefaultMarkerIcon;
 
